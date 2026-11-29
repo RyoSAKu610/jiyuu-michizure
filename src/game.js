@@ -44,27 +44,55 @@ const GAME = (() => {
   })();
 
   // ---------------- BGM（bgm/*.mp3 を置けば鳴る。無ければ無音） ----------------
+  // 2台のプレーヤーで曲をつなぎ、音量は Web Audio のゲインで変える（iPhoneは audio.volume が効かないため）。
+  // 最初のタップの中で2台とも一度再生しておくと、iPhoneでも後から自由に曲を切り替えられる。
   const BGM = (() => {
     const files = { title: 'bgm/title.mp3', run: 'bgm/run.mp3', rampage: 'bgm/rampage.mp3', fall: 'bgm/fall.mp3', michi: 'bgm/michi.mp3', ending: 'bgm/ending.mp3' };
-    const els = {}, bad = {}; let want = null, duck = 1, unlocked = false; const master = 0.5;
-    function el(k) {
-      if (els[k] !== undefined) return els[k]; let a = null;
-      try { a = new Audio(); a.src = (window.BGM_SRC && window.BGM_SRC[k]) || files[k]; a.loop = true; a.preload = 'auto'; a.volume = 0; a.addEventListener('error', () => { bad[k] = true; }); } catch (e) { a = null; }
-      els[k] = a; return a;
+    const SILENT = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
+    const master = 0.55, bad = {}, pos = {}, decks = [];
+    let want = null, duck = 1, primed = false, hidden = false;
+    const src = k => (window.BGM_SRC && window.BGM_SRC[k]) || files[k];
+    function deck() {
+      const a = new Audio(), d = { a, key: null, v: 0, g: null };
+      a.loop = true; a.preload = 'auto';
+      a.addEventListener('error', () => { if (d.key) bad[d.key] = true; });
+      const ac = SFX.get();
+      if (ac && ac.createMediaElementSource) { try { const n = ac.createMediaElementSource(a), g = ac.createGain(); g.gain.value = 0; n.connect(g); g.connect(ac.destination); d.g = g; } catch (e) { d.g = null; } }
+      if (!d.g) a.volume = 0;
+      return d;
+    }
+    function vol(d, v) { d.v = Math.max(0, Math.min(1, v)); if (d.g) d.g.gain.value = d.v; else d.a.volume = d.v; }
+    function play(d) { if (!d.a.paused) return; try { const pr = d.a.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { } }
+    function stop(d) { if (d.a.paused) return; if (d.key && d.key !== 'rampage') pos[d.key] = d.a.currentTime; d.a.pause(); if (d.key === 'rampage') { try { d.a.currentTime = 0; } catch (e) { } } }
+    function load(d, k) {
+      stop(d); d.key = k; d.a.src = src(k);
+      const at = k === 'rampage' ? 0 : pos[k] || 0;
+      if (at) d.a.addEventListener('loadedmetadata', function f() { d.a.removeEventListener('loadedmetadata', f); try { d.a.currentTime = d.a.duration ? at % d.a.duration : at; } catch (e) { } });
+    }
+    function unlock() { // タップ／キー入力の中で呼ばれる
+      if (primed) return; primed = true;
+      decks.push(deck(), deck());
+      if (want && !bad[want]) load(decks[0], want); else decks[0].a.src = SILENT;
+      decks[1].a.src = SILENT;
+      for (const d of decks) play(d);
     }
     function tick(dt) {
-      if (!unlocked) return;
-      if (want && !els[want] && !bad[want]) el(want);
-      for (const k in els) {
-        const a = els[k]; if (!a || bad[k]) continue;
-        const target = k === want && !SFX.muted ? master * duck : 0;
-        const step = dt * (target > a.volume ? 0.8 : 1.2);
-        a.volume = Math.max(0, Math.min(1, a.volume + Math.max(-step, Math.min(step, target - a.volume))));
-        if (target > 0 && a.paused) { try { const pr = a.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { } }
-        if (target === 0 && a.volume < 0.005 && !a.paused) { a.pause(); if (k === 'rampage') a.currentTime = 0; }
+      if (!primed) return;
+      const target = SFX.muted || hidden ? 0 : master * duck;
+      let act = want && !bad[want] ? decks.find(d => d.key === want) : null;
+      if (!act && want && !bad[want]) { act = decks[0].v <= decks[1].v ? decks[0] : decks[1]; load(act, want); }
+      for (const d of decks) {
+        const t = d === act ? target : 0, step = dt * (t > d.v ? 0.9 : 1.3);
+        vol(d, d.v + Math.max(-step, Math.min(step, t - d.v)));
+        if (t > 0) play(d); else if (d.v < 0.005) stop(d);
       }
     }
-    return { set(k, d = 1) { want = k; duck = d; }, tick, unlock() { unlocked = true; } };
+    document.addEventListener('visibilitychange', () => {
+      hidden = document.hidden;
+      if (hidden) for (const d of decks) { vol(d, 0); stop(d); }
+      else { const ac = SFX.get(); if (ac && ac.state !== 'running') { try { ac.resume(); } catch (e) { } } }
+    });
+    return { set(k, d = 1) { want = k; duck = d; }, tick, unlock, state: () => decks.map(d => ({ key: d.key, v: +d.v.toFixed(3), paused: d.a.paused, t: +d.a.currentTime.toFixed(2), gain: !!d.g })), bad };
   })();
   function bgmFor() {
     if (mode === 'title' || mode === 'select' || mode === 'notes') return ['title', 1];
@@ -806,7 +834,7 @@ const GAME = (() => {
     await buildCommon(); mode = 'title'; T = 0;
   }
   // テスト用（node）
-  const _test = { get S() { return S; }, A, startStage, update, buildCommon, buildStage, set ctx(v) { ctx = v; }, renderPlay, renderTitle, renderIntro, renderCard, renderSelect, setMode(m) { mode = m; }, get mode() { return mode; }, set stageIdx(v) { stageIdx = v; }, input, finishStage, startStory, renderStory, act, get story() { return story; }, setT(v) { T = v; }, setPV(v) { PV = v; }, bigWord, get A() { return A; } };
+  const _test = { BGM, get S() { return S; }, A, startStage, update, buildCommon, buildStage, set ctx(v) { ctx = v; }, renderPlay, renderTitle, renderIntro, renderCard, renderSelect, setMode(m) { mode = m; }, get mode() { return mode; }, set stageIdx(v) { stageIdx = v; }, input, finishStage, startStory, renderStory, act, get story() { return story; }, setT(v) { T = v; }, setPV(v) { PV = v; }, bigWord, get A() { return A; } };
   return { boot, _test };
 })();
 if (typeof module !== 'undefined') module.exports = GAME;
