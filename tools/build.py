@@ -39,7 +39,7 @@ GAME.boot();
 </body></html>'''
 pathlib.Path('dist').mkdir(exist_ok=True)
 pathlib.Path('dist/index.html').write_text(html.replace('@@META@@',''))
-SITE = os.environ.get('SITE_URL','https://jiyuu-michizure.vercel.app').rstrip('/')
+SITE = os.environ.get('SITE_URL','https://ryosaku610.github.io/jiyuu-michizure').rstrip('/')
 DESC = '囚われた恐竜、エミュー、シーラカンス、オランウータン……自由を奪われたものたちが、歴史の実話を道連れに檻をぶち破る。手描き風の絵はすべてJavaScriptで描いています。'
 meta = f'''
 <meta name="description" content="{DESC}">
