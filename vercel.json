@@ -1,0 +1,5 @@
+{
+  "installCommand": "echo 'no install needed'",
+  "buildCommand": "echo 'public/ is prebuilt by tools/build.py'",
+  "outputDirectory": "public"
+}

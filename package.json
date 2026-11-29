@@ -1,0 +1,17 @@
+{
+  "name": "jiyuu-michizure",
+  "version": "1.0.0",
+  "private": true,
+  "description": "自由への道連れ — 実話の脱出劇を、捕らわれた生き物たちと駆けぬけるブラウザゲーム。絵はすべてJavaScriptで手描き風に描画。",
+  "scripts": {
+    "bundle": "python3 tools/build.py",
+    "smoke": "node tools/smoke.js",
+    "sim": "node tools/sim.js",
+    "og": "node tools/og.js",
+    "title": "node tools/title.js",
+    "pv": "bash tools/pv.sh"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.0"
+  }
+}
