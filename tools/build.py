@@ -6,6 +6,11 @@ src = ['atelier','creatures','world','title','stages','story','game']
 code = '\n'.join(pathlib.Path(f'src/{n}.js').read_text() for n in src)
 chars = set(ch for ch in code if ord(ch) > 126)
 chars |= set(chr(c) for c in range(32,127)) | set('横向きにすると大きく遊べます右クリックスマホは長押しで画像を保存できますとじる　、。「」『』（）！？ー…―〜・▼▶◀×／')
+# 音：大きさとつなぎ目の値（tools/audio.py が作る）と、効果音そのもの（小さいので本体に埋めこむ）
+meta_p = pathlib.Path('src/audio_meta.json')
+audio_meta = meta_p.read_text() if meta_p.exists() else '{}'
+sfx = {f.stem: base64.b64encode(f.read_bytes()).decode() for f in sorted(pathlib.Path('assets/sfx').glob('*.mp3'))}
+code = 'window.AUDIO_META = ' + ' '.join(audio_meta.split()) + ';\nwindow.SFX_DATA = {' + ','.join(f'{k}:"{v}"' for k, v in sfx.items()) + '};\n' + code
 tmp = pathlib.Path(tempfile.mkdtemp())
 (tmp / 'chars.txt').write_text(''.join(sorted(chars)))
 subprocess.run(['pyftsubset', 'fonts/KleeOne-SemiBold.ttf', f'--text-file={tmp}/chars.txt', '--flavor=woff2', f'--output-file={tmp}/klee.woff2', '--layout-features=*'], check=True)

@@ -1,0 +1,95 @@
+{
+ "bgm": {
+  "ending": {
+   "gain": 0.733,
+   "start": 0.0,
+   "end": 151.75,
+   "xf": 3.0,
+   "lufs": -11.3
+  },
+  "fall": {
+   "gain": 1.445,
+   "start": 0.0,
+   "end": 89.34,
+   "xf": 2.5,
+   "lufs": -19.2
+  },
+  "gameover": {
+   "gain": 1.148,
+   "start": 0.0,
+   "end": 3.0,
+   "xf": 2.5,
+   "lufs": -14.2
+  },
+  "michi": {
+   "gain": 0.794,
+   "start": 0.0,
+   "end": 92.51,
+   "xf": 2.5,
+   "lufs": -12.0
+  },
+  "rampage": {
+   "gain": 0.661,
+   "start": 0.0,
+   "end": 30.06,
+   "xf": 1.0,
+   "lufs": -9.4
+  },
+  "run": {
+   "gain": 0.767,
+   "start": 0.0,
+   "end": 60.13,
+   "xf": 1.5,
+   "lufs": -11.7
+  },
+  "title": {
+   "gain": 0.902,
+   "start": 0.0,
+   "end": 87.47,
+   "xf": 2.5,
+   "lufs": -13.1
+  }
+ },
+ "sfx": {
+  "clear": {
+   "gain": 0.746,
+   "len": 2.78
+  },
+  "click": {
+   "gain": 0.667,
+   "len": 0.38
+  },
+  "crunch": {
+   "gain": 0.889,
+   "len": 0.45
+  },
+  "gate": {
+   "gain": 0.524,
+   "len": 0.95
+  },
+  "hit": {
+   "gain": 0.699,
+   "len": 0.3
+  },
+  "hurt": {
+   "gain": 0.623,
+   "len": 0.5
+  },
+  "item": {
+   "gain": 1.44,
+   "len": 1.8
+  },
+  "pop": {
+   "gain": 0.81,
+   "len": 0.53
+  },
+  "roar": {
+   "gain": 0.658,
+   "len": 1.25
+  },
+  "zap": {
+   "gain": 0.601,
+   "len": 0.22
+  }
+ }
+}

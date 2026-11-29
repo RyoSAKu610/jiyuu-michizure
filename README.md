@@ -47,7 +47,8 @@ PC・スマホ対応 ／ インストール不要 ／ 無料
 | --- | --- | --- |
 | 移動 | 矢印キー / WASD / マウスを押したまま | 画面をドラッグ |
 | 蹂躙（ゲージがたまったら） | SPACE | 右下の丸いボタン |
-| 一時停止 | P | ― |
+| 一時停止 | P | 右上の「ひと休み」 |
+| 音のオン・オフ | M、または右下の「音」 | タイトル右上・ひと休み画面の「音」ボタン |
 
 - **難易度**：「やさしい・ふつう・むずかしい」をタイトル画面で切り替えます。「むずかしい」では罠が先頭を狙ってきます。
 - **ランク**：ステージごと・難易度ごとに、S〜Cのランクとベストタイムが残ります。
@@ -83,7 +84,7 @@ PC・スマホ対応 ／ インストール不要 ／ 無料
 
 `public/index.html` はフォント込みの1ファイルなので、ダウンロードしてブラウザで開くだけでも遊べます。
 
-作り直すときに必要なもの：Node.js 18以上、Python 3（`pip install fonttools brotli`）。PVを作るときだけ ffmpeg と `pip install numpy scipy` も使います。
+作り直すときに必要なもの：Node.js 18以上、Python 3（`pip install fonttools brotli`）。音を入れかえるときとPVを作るときは、ffmpeg と `pip install numpy scipy` も使います。
 
 ```bash
 npm install                 # Node上で同じ描画コードを動かすため（@napi-rs/canvas）
@@ -92,19 +93,22 @@ node tools/smoke.js         # できたHTMLをNodeの中で動かして、画面
 node tools/sim.js           # ボットに全ステージを自動プレイさせる（DIFF=hard なども可）
 node tools/title.js         # タイトル画を docs/title.jpg に書き出す（引数 2 で3200x1800）
 node tools/og.js            # SNS用カード public/og.jpg とファビコンを作る
+python3 tools/audio.py      # BGMと効果音の音量・ループのつなぎ目を測る（音を入れかえたら、build.py の前に）
 bash tools/pv.sh            # PV3本（日本語・英語字幕・縦型）を out/ に書き出す
 ```
 
 - `main` の `public/` を変えて push すると、GitHub Actions がその中身を `gh-pages` ブランチへ載せ、GitHub Pages に公開されます。
 - 公開URLを変えるときは `SITE_URL=https://example.com python3 tools/build.py` で作り直してください（SNSカードの画像URLに使います）。
-- BGMは `public/bgm/` に置いたMP3を自動で鳴らします。ファイル名は [public/bgm/README.md](public/bgm/README.md) にあります。
+- BGMは `public/bgm/` のMP3を鳴らします（[一覧](public/bgm/README.md)）。曲ごとの音量をそろえ、曲の終わりの数秒を頭に重ねて、ループのつなぎ目がとぎれないようにしています。
+- 効果音は `assets/sfx/` のMP3を `index.html` に埋めこんでいます（[一覧](assets/sfx/README.md)）。
 
 </details>
 
 ```
 src/       ゲーム本体（画材・生き物・背景・タイトル画・ステージ・物語・ゲーム進行）
 tools/     まとめ・確認・PV書き出しのスクリプト
-public/    公開するファイル（GitHub Pages はここを配信）
+public/    公開するファイル（GitHub Pages はここを配信）。BGMは public/bgm/
+assets/    効果音のもと（build.py が index.html に埋めこむ）
 fonts/     Klee One（SIL Open Font License 1.1）
 docs/      このREADMEの画像
 ```
@@ -112,7 +116,8 @@ docs/      このREADMEの画像
 ## クレジット
 
 - **フォント**：[Klee One](https://github.com/fontworks-fonts/Klee)（Fontworks / The Klee Project Authors、SIL Open Font License 1.1、全文は [fonts/OFL.txt](fonts/OFL.txt)）。ゲームには使う文字だけに絞って埋め込んでいます。
-- **PVの音楽と効果音**：すべて `tools/music.py` で数式から合成しています。
+- **BGMと効果音**：`public/bgm/` と `assets/sfx/` の音を使っています。
+- **PVの音楽**：`tools/music.py` で数式から合成しています。
 
 ---
 

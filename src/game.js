@@ -23,85 +23,134 @@ const GAME = (() => {
   function storeSave() { try { localStorage.setItem('jiyuu-michizure-v1', JSON.stringify(save)); } catch (e) { } }
 
   // ---------------- 音（WebAudioで合成） ----------------
+  // ---------------- 効果音 ----------------
+  // assets/sfx/*.mp3 を本体に埋めこんであり、Web Audio で鳴らす。読めなかった音だけ、数式で作った音で代わりに鳴らす。
   const SFX = (() => {
-    let ac = null, muted = false;
-    const get = () => { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } if (ac && ac.state === 'suspended') ac.resume(); return ac; };
+    let ac = null, muted = false, decoded = false, live = 0;
+    const META = (window.AUDIO_META && window.AUDIO_META.sfx) || {}, DATA = window.SFX_DATA || {}, buf = {}, last = {};
+    const GAP = { pop: 0.05, crunch: 0.06, hit: 0.07, gate: 0.2, hurt: 0.25, item: 0.3, roar: 0.8, clear: 1, click: 0.05, zap: 0.08 }; // 同じ音を続けて鳴らす最短の間
+    const VARY = { pop: 0.06, crunch: 0.05, hit: 0.05, gate: 0.04, zap: 0.05 }; // 何度も鳴る音は、高さを少しずつ変える
+    function decode(a) {
+      if (decoded) return; decoded = true;
+      for (const k in DATA) {
+        try {
+          const bin = atob(DATA[k]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          const pr = a.decodeAudioData(u.buffer, b => { buf[k] = b; }, () => { }); if (pr && pr.catch) pr.catch(() => { });
+        } catch (e) { }
+      }
+    }
+    const get = () => { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { } } if (ac) { if (ac.state === 'suspended') ac.resume(); decode(ac); } return ac; };
+    function sample(k, vol = 1) { // 鳴らせたら（または鳴らさなくてよいなら）true
+      const a = get(); if (!a || !buf[k]) return false; if (muted) return true;
+      const now = a.currentTime; if (now - (last[k] ?? -9) < (GAP[k] || 0.05) || live > 14) return true; last[k] = now;
+      try {
+        const s = a.createBufferSource(), g = a.createGain(); s.buffer = buf[k];
+        if (VARY[k]) s.playbackRate.value = 1 + (Math.random() * 2 - 1) * VARY[k];
+        g.gain.value = vol * (META[k] ? META[k].gain : 0.8); s.connect(g); g.connect(a.destination);
+        live++; s.onended = () => { live--; }; s.start(); return true;
+      } catch (e) { return false; }
+    }
     function tone(f0, f1, dur, type = 'sine', vol = 0.12, delay = 0) { const a = get(); if (!a || muted) return; const t0 = a.currentTime + delay, o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t0 + dur); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(a.destination); o.start(t0); o.stop(t0 + dur + 0.02); }
     function noise(dur, vol = 0.2, fc = 1200, delay = 0) { const a = get(); if (!a || muted) return; const t0 = a.currentTime + delay, n = Math.floor(a.sampleRate * dur), b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2); const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); s.buffer = b; f.type = 'lowpass'; f.frequency.value = fc; g.gain.value = vol; s.connect(f); f.connect(g); g.connect(a.destination); s.start(t0); }
     return {
-      get, toggle() { muted = !muted; return muted; }, get muted() { return muted; },
-      pop() { tone(660, 1320, 0.13, 'triangle', 0.1); tone(990, 1480, 0.1, 'sine', 0.05, 0.05); },
-      crunch() { noise(0.28, 0.32, 900); tone(140, 60, 0.2, 'square', 0.06); },
-      hit() { tone(260, 90, 0.22, 'square', 0.07); noise(0.1, 0.1, 500); },
-      hurt() { tone(330, 110, 0.4, 'sawtooth', 0.08); },
-      item() { [880, 1108, 1318].forEach((f, i) => tone(f, f * 1.01, 0.18, 'triangle', 0.07, i * 0.06)); },
-      roar() { tone(180, 60, 0.9, 'sawtooth', 0.12); noise(0.8, 0.25, 600); tone(90, 45, 1, 'square', 0.07); },
+      get, toggle() { muted = !muted; return muted; }, get muted() { return muted; }, loaded: () => Object.keys(buf),
+      pop() { if (!sample('pop')) { tone(660, 1320, 0.13, 'triangle', 0.1); tone(990, 1480, 0.1, 'sine', 0.05, 0.05); } },
+      crunch() { if (!sample('crunch')) { noise(0.28, 0.32, 900); tone(140, 60, 0.2, 'square', 0.06); } },
+      hit() { if (!sample('hit')) { tone(260, 90, 0.22, 'square', 0.07); noise(0.1, 0.1, 500); } },
+      hurt() { if (!sample('hurt')) { tone(330, 110, 0.4, 'sawtooth', 0.08); } },
+      item() { if (!sample('item')) { [880, 1108, 1318].forEach((f, i) => tone(f, f * 1.01, 0.18, 'triangle', 0.07, i * 0.06)); } },
+      roar() { if (!sample('roar')) { tone(180, 60, 0.9, 'sawtooth', 0.12); noise(0.8, 0.25, 600); tone(90, 45, 1, 'square', 0.07); } },
+      clear() { if (!sample('clear')) { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.35, 'triangle', 0.08, i * 0.09)); } },
+      click() { if (!sample('click')) { tone(520, 700, 0.06, 'triangle', 0.06); } },
+      zap() { if (!sample('zap')) { tone(1200, 300, 0.15, 'square', 0.05); } },
+      gate() { if (!sample('gate')) { tone(260, 90, 0.22, 'square', 0.07); noise(0.1, 0.1, 500); } },
       stomp() { noise(0.18, 0.22, 300); tone(90, 40, 0.18, 'sine', 0.15); },
-      clear() { [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, f, 0.35, 'triangle', 0.08, i * 0.09)); },
-      click() { tone(520, 700, 0.06, 'triangle', 0.06); },
-      zap() { tone(1200, 300, 0.15, 'square', 0.05); },
     };
   })();
 
-  // ---------------- BGM（bgm/*.mp3 を置けば鳴る。無ければ無音） ----------------
+  // ---------------- BGM（public/bgm/*.mp3） ----------------
   // 2台のプレーヤーで曲をつなぎ、音量は Web Audio のゲインで変える（iPhoneは audio.volume が効かないため）。
   // 最初のタップの中で2台とも一度再生しておくと、iPhoneでも後から自由に曲を切り替えられる。
+  // 曲の終わりの数秒前から、もう1台で頭から鳴らして重ねるので、ループのつなぎ目で音がとぎれない。
+  // 曲ごとの音量とつなぎ目の位置は tools/audio.py が測って AUDIO_META に入れている。
   const BGM = (() => {
-    const files = { title: 'bgm/title.mp3', run: 'bgm/run.mp3', rampage: 'bgm/rampage.mp3', fall: 'bgm/fall.mp3', michi: 'bgm/michi.mp3', ending: 'bgm/ending.mp3' };
+    const files = { title: 'bgm/title.mp3', run: 'bgm/run.mp3', rampage: 'bgm/rampage.mp3', fall: 'bgm/fall.mp3', michi: 'bgm/michi.mp3', ending: 'bgm/ending.mp3', gameover: 'bgm/gameover.mp3' };
+    const ONCE = { gameover: true }; // くり返さない曲
     const SILENT = 'data:audio/wav;base64,UklGRrQBAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YZABAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA';
+    const META = (window.AUDIO_META && window.AUDIO_META.bgm) || {};
     const master = 0.55, bad = {}, pos = {}, decks = [];
-    let want = null, duck = 1, primed = false, hidden = false;
+    let want = null, duck = 1, primed = false, hidden = false, cur = null;
     const src = k => (window.BGM_SRC && window.BGM_SRC[k]) || files[k];
+    const gainOf = k => (META[k] && META[k].gain) || 1;
     function deck() {
-      const a = new Audio(), d = { a, key: null, v: 0, g: null };
-      a.loop = true; a.preload = 'auto';
+      const a = new Audio(), d = { a, key: null, v: 0, g: null, fin: 0.9, fout: 1.3, done: false, out: false };
+      a.loop = false; a.preload = 'auto';
       a.addEventListener('error', () => { if (d.key) bad[d.key] = true; });
+      a.addEventListener('ended', () => { d.done = true; });
       const ac = SFX.get();
       if (ac && ac.createMediaElementSource) { try { const n = ac.createMediaElementSource(a), g = ac.createGain(); g.gain.value = 0; n.connect(g); g.connect(ac.destination); d.g = g; } catch (e) { d.g = null; } }
       if (!d.g) a.volume = 0;
       return d;
     }
-    function vol(d, v) { d.v = Math.max(0, Math.min(1, v)); if (d.g) d.g.gain.value = d.v; else d.a.volume = d.v; }
+    function vol(d, v) { d.v = Math.max(0, Math.min(2, v)); if (d.g) d.g.gain.value = d.v; else d.a.volume = Math.min(1, d.v); }
     function play(d) { if (!d.a.paused) return; try { const pr = d.a.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (e) { } }
-    function stop(d) { if (d.a.paused) return; if (d.key && d.key !== 'rampage') pos[d.key] = d.a.currentTime; d.a.pause(); if (d.key === 'rampage') { try { d.a.currentTime = 0; } catch (e) { } } }
-    function load(d, k) {
-      stop(d); d.key = k; d.a.src = src(k);
-      const at = k === 'rampage' ? 0 : pos[k] || 0;
-      if (at) d.a.addEventListener('loadedmetadata', function f() { d.a.removeEventListener('loadedmetadata', f); try { d.a.currentTime = d.a.duration ? at % d.a.duration : at; } catch (e) { } });
+    function stop(d) { if (d.a.paused) return; if (d.key && !d.out && d.key !== 'rampage' && !ONCE[d.key]) pos[d.key] = d.a.currentTime; d.a.pause(); }
+    function load(d, k, at) {
+      stop(d); d.key = k; d.done = false; d.out = false; d.fin = 0.9; d.fout = 1.3; d.a.src = src(k);
+      const p = at !== undefined ? at : (k === 'rampage' || ONCE[k]) ? 0 : pos[k] || 0;
+      if (p) d.a.addEventListener('loadedmetadata', function f() { d.a.removeEventListener('loadedmetadata', f); try { d.a.currentTime = d.a.duration ? p % d.a.duration : p; } catch (e) { } });
     }
     function unlock() { // タップ／キー入力の中で呼ばれる
       if (primed) return; primed = true;
-      decks.push(deck(), deck());
-      if (want && !bad[want]) load(decks[0], want); else decks[0].a.src = SILENT;
+      try { decks.push(deck(), deck()); } catch (e) { decks.length = 0; return; } // 音を出せない環境では何もしない
+      if (want && !bad[want]) { load(decks[0], want); cur = decks[0]; } else decks[0].a.src = SILENT;
       decks[1].a.src = SILENT;
       for (const d of decks) play(d);
     }
     function tick(dt) {
-      if (!primed) return;
-      const target = SFX.muted || hidden ? 0 : master * duck;
-      let act = want && !bad[want] ? decks.find(d => d.key === want) : null;
-      if (!act && want && !bad[want]) { act = decks[0].v <= decks[1].v ? decks[0] : decks[1]; load(act, want); }
+      if (!primed || decks.length < 2) return;
+      const base = SFX.muted || hidden ? 0 : master * duck;
+      if (!want || bad[want]) cur = null;
+      else if (!cur || cur.key !== want) { // 曲を切り替える（さっきまで鳴っていた曲なら、その続きから）
+        const back = decks.find(d => d !== cur && d.key === want && !d.done && !d.out);
+        if (back) cur = back;
+        else { const nx = cur ? decks.find(d => d !== cur) : (decks[0].v <= decks[1].v ? decks[0] : decks[1]); load(nx, want); cur = nx; }
+        cur.fin = 0.9; for (const d of decks) if (d !== cur) d.fout = 1.3;
+      }
+      if (cur && !ONCE[cur.key] && !cur.a.paused) { // ループのつなぎ目
+        const m = META[cur.key] || {}, dur = cur.a.duration;
+        if (dur && isFinite(dur)) {
+          const end = Math.min(m.end || dur, dur), xf = Math.min(m.xf || 2, end * 0.25);
+          if (cur.a.currentTime >= end - xf) {
+            const nx = decks.find(d => d !== cur);
+            cur.out = true; cur.fout = Math.max(0.05, cur.v / xf);
+            load(nx, cur.key, m.start || 0); nx.fin = Math.max(0.05, base * gainOf(cur.key) / xf);
+            cur = nx;
+          }
+        }
+      }
       for (const d of decks) {
-        const t = d === act ? target : 0, step = dt * (t > d.v ? 0.9 : 1.3);
+        const t = d === cur ? base * gainOf(d.key) : 0, step = dt * (t > d.v ? d.fin : d.fout);
         vol(d, d.v + Math.max(-step, Math.min(step, t - d.v)));
-        if (t > 0) play(d); else if (d.v < 0.005) stop(d);
+        if (t > 0) { if (!(d.done && ONCE[d.key])) play(d); } else if (d.v < 0.005) stop(d);
       }
     }
-    document.addEventListener('visibilitychange', () => {
+    if (document.addEventListener) document.addEventListener('visibilitychange', () => {
       hidden = document.hidden;
       if (hidden) for (const d of decks) { vol(d, 0); stop(d); }
       else { const ac = SFX.get(); if (ac && ac.state !== 'running') { try { ac.resume(); } catch (e) { } } }
     });
-    return { set(k, d = 1) { want = k; duck = d; }, tick, unlock, state: () => decks.map(d => ({ key: d.key, v: +d.v.toFixed(3), paused: d.a.paused, t: +d.a.currentTime.toFixed(2), gain: !!d.g })), bad };
+    return { set(k, d = 1) { want = k; duck = d; }, tick, unlock, state: () => decks.map(d => ({ key: d.key, v: +d.v.toFixed(3), paused: d.a.paused, t: +d.a.currentTime.toFixed(2), cur: d === cur, out: d.out })), bad, seek(t) { if (cur) cur.a.currentTime = t; } };
   })();
   function bgmFor() {
     if (mode === 'title' || mode === 'select' || mode === 'notes') return ['title', 1];
     if (mode === 'epilogue') return ['ending', 1];
     if (mode === 'story' && story) { const k = story.key; return [k === 'finale' ? 'ending' : (k === 'fall' || k === 5) ? 'fall' : (k === 6 || k === 7) ? 'michi' : 'title', 0.8]; }
     const i = S ? S.i : stageIdx, base = i === 5 ? 'fall' : i >= 6 ? 'michi' : 'run';
-    if (mode === 'play') return [S && S.ramp > 0 ? 'rampage' : base, 1];
+    if (mode === 'play') return S && S.phase === 'clear' ? [base, 0.4] : [S && S.ramp > 0 ? 'rampage' : base, 1];
+    if (mode === 'over') return ['gameover', 1];
     if (mode === 'intro') return [base, 0.7];
-    if (mode === 'pause' || mode === 'over' || mode === 'card') return [base, 0.45];
+    if (mode === 'pause' || mode === 'card') return [base, 0.45];
     return [null, 1];
   }
 
@@ -466,7 +515,7 @@ const GAME = (() => {
     if (touching) {
       if (S.vert) { L.y = Math.max(L.y, face + 50); } else { L.x = Math.min(L.x, face - 50); }
       const dps = (8 + S.members.length * 1.3) * (S.ramp > 0 ? 3 : 1); g.hp -= dps * dt;
-      if (g.bonk <= 0) { g.bonk = 0.22; S.shake = Math.max(S.shake, 5); burst('chip', S.vert ? L.x : face, S.vert ? face : L.y - 80, 4, { v1: 300 }); if (R(1) < 0.4) pop(pick(ONO), S.vert ? L.x : face - 40, S.vert ? face + 40 : L.y - 140, { size: 30 }); SFX.hit(); }
+      if (g.bonk <= 0) { g.bonk = 0.22; S.shake = Math.max(S.shake, 5); burst('chip', S.vert ? L.x : face, S.vert ? face : L.y - 80, 4, { v1: 300 }); if (R(1) < 0.4) pop(pick(ONO), S.vert ? L.x : face - 40, S.vert ? face + 40 : L.y - 140, { size: 30 }); SFX.gate(); }
       if (g.hp <= 0) gateBreak();
     }
   }
@@ -606,7 +655,10 @@ const GAME = (() => {
     if (full && S.ramp <= 0 && Math.floor(T * 3) % 2 === 0) AT.write(ctx, input.touch ? `右下をタップで${rn}！` : `SPACEで${rn}！`, gx + gw + 20, gy + 22, 28, { color: '#ffe27a', halo: '#2a1838', haloW: 0.3, passes: 1 });
     if (input.touch) { buttons.push({ x: W - 200, y: H - 200, w: 180, h: 180, id: 'ramp' }); ctx.save(); ctx.globalAlpha = full ? 0.95 : 0.4; ctx.fillStyle = full ? 'rgba(255,111,159,0.6)' : 'rgba(42,24,56,0.5)'; ctx.beginPath(); ctx.arc(W - 110, H - 110, 80, 0, TAU); ctx.fill(); ctx.restore(); AT.write(ctx, st.michi ? 'みちづれ' : '蹂躙', W - 110, H - 98, st.michi ? 26 : 36, { align: 'center', color: '#fff4e0', halo: '#2a1838', haloW: 0.3, passes: 1 }); }
     // 音
-    if (!PV) AT.write(ctx, SFX.muted ? '音：OFF (M)' : '音：ON (M)', W - 30, H - 20, 16, { align: 'right', color: 'rgba(255,244,224,0.7)', halo: '#2a1838', haloW: 0.3, passes: 1 });
+    if (!PV) {
+      if (input.touch) btn('pausebtn', 'ひと休み', W - 196, 104, 170, 52, { size: 22 }); // スマホ用（キーボードは P）
+      else { AT.write(ctx, SFX.muted ? '音：OFF (M)' : '音：ON (M)', W - 30, H - 20, 16, { align: 'right', color: 'rgba(255,244,224,0.7)', halo: '#2a1838', haloW: 0.3, passes: 1 }); buttons.push({ x: W - 170, y: H - 46, w: 160, h: 40, id: 'snd' }); }
+    }
   }
 
   // ---------- 画面いろいろ ----------
@@ -636,6 +688,7 @@ const GAME = (() => {
     ctx.drawImage(A.tags.menu.c, 370 - 12, 772 - 12);
     btn('start', save.cleared.length ? 'つづきから' : 'はじめる', 392, 788, 190, 64); btn('select', 'ステージ', 596, 788, 190, 64); btn('notes', '画材メモ', 800, 788, 190, 64); btn('shot', 'この絵を保存', 1004, 788, 210, 64, { size: 26 });
     btn('diff', 'むずかしさ：' + DIFF[save.diff].label, 1240, 788, 300, 64, { size: 26 });
+    btn('snd', SFX.muted ? '音：OFF' : '音：ON', W - 186, 22, 160, 52, { size: 22 });
     AT.write(ctx, '絵も文字も、JavaScriptで描いています', W - 24, H - 16, 16, { align: 'right', color: 'rgba(255,246,230,0.8)', halo: '#2a1838', haloW: 0.25, passes: 1 });
   }
   function renderSelect() {
@@ -708,7 +761,7 @@ const GAME = (() => {
     btn('retry', 'もう一回', W / 2 - 230, 560, 220, 64); btn('back', 'タイトル', W / 2 + 10, 560, 220, 64);
   }
   let frozen = null; function renderPlayFrozen() { if (frozen) ctx.drawImage(frozen, 0, 0); }
-  function renderPause() { renderPlayFrozen(); ctx.save(); ctx.fillStyle = 'rgba(20,10,40,0.5)'; ctx.fillRect(0, 0, W, H); ctx.restore(); AT.write(ctx, 'ひと休み', W / 2, 360, 64, { align: 'center', color: '#fff4e0', halo: '#2a1838', haloW: 0.25 }); btn('resume', 'つづける', W / 2 - 230, 450, 220, 64); btn('back', 'タイトル', W / 2 + 10, 450, 220, 64); }
+  function renderPause() { renderPlayFrozen(); ctx.save(); ctx.fillStyle = 'rgba(20,10,40,0.5)'; ctx.fillRect(0, 0, W, H); ctx.restore(); AT.write(ctx, 'ひと休み', W / 2, 360, 64, { align: 'center', color: '#fff4e0', halo: '#2a1838', haloW: 0.25 }); btn('resume', 'つづける', W / 2 - 230, 450, 220, 64); btn('back', 'タイトル', W / 2 + 10, 450, 220, 64); btn('snd', SFX.muted ? '音：OFF' : '音：ON', W / 2 - 110, 548, 220, 60, { size: 24 }); }
   function renderEpilogue() {
     ctx.drawImage(A.title, 0, 0); ctx.save(); ctx.fillStyle = 'rgba(30,16,46,0.35)'; ctx.fillRect(0, 0, W, H); ctx.restore();
     const x = 210, y = 90; ctx.drawImage(A.tags.card.c, x - 12, y - 12, 1204, 640);
@@ -762,6 +815,8 @@ const GAME = (() => {
   async function goStage(i, o = {}) { stageIdx = i; mode = 'loading'; await buildStage(i); const run = () => startStory(i, () => { mode = 'intro'; }); if (i === 5 && !o.skipFall) startStory('fall', run); else run(); }
   function act(id) {
     SFX.get(); SFX.click();
+    if (id === 'snd') { SFX.toggle(); return; }
+    if (id === 'pausebtn') { if (mode === 'play') { frozen = AT.layer(W, H).c; frozen.getContext('2d').drawImage(cv, 0, 0); mode = 'pause'; } return; }
     if (mode === 'title') { if (id === 'diff') { save.diff = DIFF_ORDER[(DIFF_ORDER.indexOf(save.diff) + 1) % 3]; storeSave(); return; } if (id === 'start') { const nx = STAGES.findIndex(s => !save.cleared.includes(s.id)); goStage(nx < 0 ? 0 : nx); } else if (id === 'select') mode = 'select'; else if (id === 'notes') mode = 'notes'; else if (id === 'shot') saveShot(); return; }
     if (mode === 'select') { if (id === 'back') mode = 'title'; else if (id && id[0] === 's') goStage(+id.slice(1)); return; }
     if (mode === 'notes') { if (id === 'back') mode = 'title'; return; }
@@ -834,7 +889,7 @@ const GAME = (() => {
     await buildCommon(); mode = 'title'; T = 0;
   }
   // テスト用（node）
-  const _test = { BGM, get S() { return S; }, A, startStage, update, buildCommon, buildStage, set ctx(v) { ctx = v; }, renderPlay, renderTitle, renderIntro, renderCard, renderSelect, setMode(m) { mode = m; }, get mode() { return mode; }, set stageIdx(v) { stageIdx = v; }, input, finishStage, startStory, renderStory, act, get story() { return story; }, setT(v) { T = v; }, setPV(v) { PV = v; }, bigWord, get A() { return A; } };
+  const _test = { BGM, sfxLoaded: () => SFX.loaded(), get S() { return S; }, A, startStage, update, buildCommon, buildStage, set ctx(v) { ctx = v; }, renderPlay, renderTitle, renderIntro, renderCard, renderSelect, setMode(m) { mode = m; }, get mode() { return mode; }, set stageIdx(v) { stageIdx = v; }, input, finishStage, startStory, renderStory, act, get story() { return story; }, setT(v) { T = v; }, setPV(v) { PV = v; }, bigWord, get A() { return A; } };
   return { boot, _test };
 })();
 if (typeof module !== 'undefined') module.exports = GAME;
